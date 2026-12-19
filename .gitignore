@@ -1,0 +1,7 @@
+# Large generated files stay out of git
+gpt4all/*.gguf
+firmware/baby_brain/model_data.h
+*.pt
+*.npz
+train.log
+__pycache__/
