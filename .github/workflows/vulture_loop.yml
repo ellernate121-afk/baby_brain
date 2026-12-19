@@ -2,7 +2,7 @@ name: Vulture auto train
 
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
     inputs:
       preset:
@@ -21,9 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Heartbeat commit
+      - name: Heartbeat commit once a day
         run: |
-          date -u +%Y-%m-%dT%H:%M:%SZ > train_heartbeat.txt
+          today=$(date -u +%Y-%m-%d)
+          if [ -f train_heartbeat.txt ] && grep -q "^$today" train_heartbeat.txt; then
+            echo "heartbeat already done today"
+            exit 0
+          fi
+          echo "$today $(date -u +%H:%M:%SZ)" > train_heartbeat.txt
           git config user.name "vulture-loop"
           git config user.email "vulture-loop@users.noreply.github.com"
           git add train_heartbeat.txt
