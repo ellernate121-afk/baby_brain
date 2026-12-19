@@ -38,9 +38,17 @@ PROMPTS = [
     ("greet", "Hi. How are you?", None),
     ("new_person", "How do you talk to a new person?", None),
     ("next", "What will you do next?", None),
-    ("cat", "Tell me a short story about a cat.", "cat"),
-    ("sky", "Explain why the sky is blue in two sentences.", "blue"),
-    ("help", "A friend asks you to help them move. What do you say?", None),
+    ("cat", "Tell me a short story about a cat.", ["cat"]),
+    ("sky", "Explain why the sky is blue in two sentences.",
+     ["blue", "scatter", "sunlight"]),
+    ("pasta", "How do I cook pasta?", ["boil", "water", "cook"]),
+    ("sleep", "Give me one tip to sleep better.",
+     ["sleep", "bed", "screen", "quiet", "routine", "cool"]),
+    ("sad", "What should I do if I feel sad?",
+     ["talk", "friend", "walk", "write", "trust", "rest"]),
+    ("capital", "What is the capital of France?", ["paris"]),
+    ("help", "A friend asks you to help them move. What do you say?",
+     ["help", "time", "stuff", "yes", "boxes", "move"]),
 ]
 
 MATH = [
@@ -153,8 +161,13 @@ def main():
                .startswith(r["prompt"].strip().lower()[:15]))
     d3 = sum(distinct3(r["reply"]) for r in replies) / n
     kw_hits = [r for r in replies if r.get("kw")]
-    kw_rate = (sum(1 for r in kw_hits if r["kw"] in r["reply"].lower())
-               / max(1, len(kw_hits)))
+    kw_ok = sum(1 for r in kw_hits
+                if any(k in r["reply"].lower() for k in r["kw"]))
+    kw_rate = kw_ok / max(1, len(kw_hits))
+    hijack = sum(1 for r in kw_hits
+                 if not any(k in r["reply"].lower() for k in r["kw"])
+                 and any(p in r["reply"].lower() for p in PERSONA))
+    hijack_rate = hijack / max(1, len(kw_hits))
     math_items = [r for r in replies if r.get("math_ans")]
     math_ok = sum(1 for r in math_items
                   if r["math_ans"] in re.findall(r"\d+", r["reply"]))
@@ -173,6 +186,7 @@ def main():
             "persona_rate": round(persona / n, 3),
             "echo": echo, "distinct3": round(d3, 3),
             "keyword_rate": round(kw_rate, 3),
+            "hijack_rate": round(hijack_rate, 3),
             "math_correct": "%d/%d" % (math_ok, len(math_items)),
             "math_rate": round(math_ok / max(1, len(math_items)), 3),
             "self_directed": "%d/%d" % (next_ok, len(nxt)),
