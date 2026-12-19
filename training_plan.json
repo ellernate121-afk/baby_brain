@@ -1,0 +1,61 @@
+{
+  "enabled": true,
+  "note": "Vulture long training plan. The loop moves to the next stage when a stage reaches target_tokens. mix is percent per skill; corpus_mb is the mixed corpus size for each job.",
+  "stages": [
+    {
+      "name": "b1",
+      "init": "mini",
+      "target_tokens": 120000000,
+      "steps": 2400,
+      "batch": 8,
+      "lr": 0.0006,
+      "minutes": 330,
+      "corpus_mb": 300,
+      "mix": {"language": 25, "conversation": 32, "persona": 20, "knowledge": 15, "math": 8}
+    },
+    {
+      "name": "b2",
+      "init": "b1",
+      "target_tokens": 400000000,
+      "steps": 2400,
+      "batch": 8,
+      "lr": 0.0004,
+      "minutes": 330,
+      "corpus_mb": 450,
+      "mix": {"language": 15, "conversation": 35, "persona": 20, "knowledge": 20, "math": 10}
+    },
+    {
+      "name": "b3",
+      "init": "b2",
+      "target_tokens": 1500000000,
+      "steps": 2400,
+      "batch": 4,
+      "lr": 0.0003,
+      "minutes": 330,
+      "corpus_mb": 600,
+      "mix": {"language": 10, "conversation": 35, "persona": 20, "knowledge": 25, "math": 10}
+    },
+    {
+      "name": "b4",
+      "init": "b3",
+      "target_tokens": 4000000000,
+      "steps": 2400,
+      "batch": 2,
+      "lr": 0.0002,
+      "minutes": 330,
+      "corpus_mb": 900,
+      "mix": {"language": 8, "conversation": 35, "persona": 20, "knowledge": 27, "math": 10}
+    },
+    {
+      "name": "b5",
+      "init": "b4",
+      "target_tokens": 10000000000,
+      "steps": 2400,
+      "batch": 1,
+      "lr": 0.00015,
+      "minutes": 330,
+      "corpus_mb": 1200,
+      "mix": {"language": 6, "conversation": 36, "persona": 20, "knowledge": 28, "math": 10}
+    }
+  ]
+}
