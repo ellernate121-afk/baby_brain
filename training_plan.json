@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "note": "Vulture long training plan. The loop moves to the next stage when a stage reaches target_tokens. mix is percent per skill; corpus_mb is the mixed corpus size for each job.",
+  "note": "Vulture long training plan. The loop moves to the next stage when a stage reaches target_tokens. mix is percent per skill; corpus_mb is the mixed corpus size for each job. flex = Vulture answering ordinary topics in his own voice.",
   "stages": [
     {
       "name": "b1",
@@ -11,7 +11,7 @@
       "lr": 0.0006,
       "minutes": 330,
       "corpus_mb": 300,
-      "mix": {"language": 25, "conversation": 32, "persona": 20, "knowledge": 15, "math": 8}
+      "mix": {"language": 22, "conversation": 30, "persona": 14, "flex": 16, "knowledge": 10, "math": 8}
     },
     {
       "name": "b2",
@@ -22,7 +22,7 @@
       "lr": 0.0004,
       "minutes": 330,
       "corpus_mb": 450,
-      "mix": {"language": 15, "conversation": 35, "persona": 20, "knowledge": 20, "math": 10}
+      "mix": {"language": 16, "conversation": 32, "persona": 12, "flex": 16, "knowledge": 15, "math": 9}
     },
     {
       "name": "b3",
@@ -33,7 +33,7 @@
       "lr": 0.0003,
       "minutes": 330,
       "corpus_mb": 600,
-      "mix": {"language": 10, "conversation": 35, "persona": 20, "knowledge": 25, "math": 10}
+      "mix": {"language": 10, "conversation": 34, "persona": 12, "flex": 15, "knowledge": 19, "math": 10}
     },
     {
       "name": "b4",
@@ -44,7 +44,7 @@
       "lr": 0.0002,
       "minutes": 330,
       "corpus_mb": 900,
-      "mix": {"language": 8, "conversation": 35, "persona": 20, "knowledge": 27, "math": 10}
+      "mix": {"language": 8, "conversation": 34, "persona": 12, "flex": 15, "knowledge": 21, "math": 10}
     },
     {
       "name": "b5",
@@ -55,7 +55,7 @@
       "lr": 0.00015,
       "minutes": 330,
       "corpus_mb": 1200,
-      "mix": {"language": 6, "conversation": 36, "persona": 20, "knowledge": 28, "math": 10}
+      "mix": {"language": 6, "conversation": 35, "persona": 12, "flex": 15, "knowledge": 22, "math": 10}
     }
   ]
 }
