@@ -1,34 +1,37 @@
 # baby_brain
 
-A tiny char-level dialogue transformer. It talks with short movie-dialogue replies. It is not instruction-tuned and not censored.
+A tiny char-level dialogue transformer and its grown replacement. It is not instruction-tuned and not censored.
 
-## What is here
+## Long training: the grown brain (from scratch toward 1B+)
 
-- `tools/export_gpt4all.py` - trains the bigger PC model (GPT-2 style, 4 layers, 2.75M params, 256-char context) on `dialogue.txt` and exports `gpt4all/baby_brain.gguf` for GPT4All 3.10.
-- `tools/make_dialogs.py` - builds `dialogue.txt` from the Cornell Movie-Dialogs corpus.
-- `.github/workflows/train.yml` - trains the PC model on GitHub Actions and uploads the GGUF as an artifact.
+Goal: grow baby_brain step by step to 1B+ params, trained on conversation turns, across repeated GitHub Actions jobs.
 
-Big generated files (`gpt4all/*.gguf`) are not in git. The ESP32 firmware and its trainer stay in the local project.
+- `tools/make_chat_data.py` - turns `dialogue.txt` into ChatML-style turns (`<|im_start|>user ... <|im_end|>`, `<|im_start|>assistant ... <|im_end|>`, then `<|endoftext|>`).
+- `tools/train_convo.py` - Llama-style decoder (RMSNorm, RoPE, SwiGLU, tied embedding), BPE word-piece tokenizer, growable sizes:
+  - `mini` ~3.3M, `b1` ~10M, `b2` ~30M, `b3` ~105M, `b4` ~296M, `b5` ~1.04B
+  - all stages use head_dim 64, so a smaller checkpoint grows into the next one by copying overlapping weights (`--init`).
+  - saves a checkpoint every 100 steps, resumes with `--resume`, stops cleanly at `--max_minutes` before the 6-hour GitHub job limit, and supports gradient checkpointing, bf16 and AdaFactor for the big stages.
+- `.github/workflows/grow.yml` - manual workflow. It keeps checkpoints in the `brain-ckpts` GitHub Release and uploads a log artifact. Pick `preset` (and `init` for the first run of a new size); run it again to add more steps to the same stage. When you move to a bigger stage, set `init` to the old stage and `batch` lower (1-2 for b4/b5).
 
-## Train on GitHub Actions
+The runner is a 4-core GitHub CPU runner. A stage takes many jobs; each job picks up where the last one stopped.
 
-1. Open the repo -> **Actions** -> **Train baby_brain GGUF** -> **Run workflow**.
-2. Set `steps` (default 3000; 12000 gave loss 1.144 and val loss 1.190 on a 12-core PC).
-3. When the job ends, download the **baby-big-gguf** artifact. It holds `baby_brain.gguf`.
+## Smaller PC model for GPT4All (char-level, 2.75M)
 
-## Train locally
+- `tools/export_gpt4all.py` - trains this model and exports `gpt4all/baby_brain.gguf` for GPT4All 3.10.
+- `.github/workflows/train.yml` - trains it on GitHub Actions and uploads the GGUF artifact.
+
+## Train locally (grown brain)
 
 ```bash
-python -m pip install numpy torch gguf
+python -m pip install numpy "tokenizers==0.21.0" torch gguf
 mkdir -p /tmp/cornell
 curl -fL -o /tmp/cornell/movie_lines.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_lines.txt
 curl -fL -o /tmp/cornell/movie_conversations.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_conversations.txt
 TEMP=/tmp/cornell python tools/make_dialogs.py
-TEMP=/tmp/cornell python tools/export_gpt4all.py --steps 12000 --L 4 --D 256 --H 8 --FF 768 --T 256 --batch 16 --lr 1.2e-3 --out gpt4all/baby_brain.gguf
+TEMP=/tmp/cornell python tools/make_chat_data.py
+python tools/train_convo.py --data /tmp/cornell/chat.txt --preset b1 --steps 500 --save brain_b1.ckpt
 ```
 
-The script saves a checkpoint every 500 steps (`--resume` continues from it).
-
-## Put the model in GPT4All
+## Put the GPT4All model in GPT4All
 
 Copy `gpt4all/baby_brain.gguf` into `%LOCALAPPDATA%\nomic.ai\GPT4All\`, restart GPT4All, then pick `baby_brain` in the model menu.
