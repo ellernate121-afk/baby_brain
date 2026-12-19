@@ -1,0 +1,74 @@
+name: Train baby_brain GGUF
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Training steps"
+        default: "3000"
+      layers:
+        description: "Transformer layers"
+        default: "4"
+      dim:
+        description: "Model width D"
+        default: "256"
+      heads:
+        description: "Attention heads"
+        default: "8"
+      ff:
+        description: "Feed-forward width"
+        default: "768"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install gguf
+
+      - name: Get Cornell Movie-Dialogs corpus
+        run: |
+          mkdir -p /tmp/cornell
+          curl -fL -o /tmp/cornell/movie_lines.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_lines.txt
+          curl -fL -o /tmp/cornell/movie_conversations.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_conversations.txt
+
+      - name: Build dialogue.txt
+        run: |
+          TEMP=/tmp/cornell python tools/make_dialogs.py
+
+      - name: Train and export GGUF
+        run: |
+          python tools/export_gpt4all.py \
+            --data /tmp/cornell/dialogue.txt \
+            --steps ${{ inputs.steps }} \
+            --L ${{ inputs.layers }} \
+            --D ${{ inputs.dim }} \
+            --H ${{ inputs.heads }} \
+            --FF ${{ inputs.ff }} \
+            --T 256 --batch 16 --threads 4 --lr 1.2e-3 \
+            --out gpt4all/baby_brain.gguf \
+            --save /tmp/baby_pc.pt --ckpt /tmp/baby_pc_ckpt.pt 2>&1 | tee train.log
+
+      - name: Upload GGUF
+        uses: actions/upload-artifact@v4
+        with:
+          name: baby-big-gguf
+          path: gpt4all/baby_brain.gguf
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: train-log
+          path: train.log
