@@ -2,25 +2,28 @@
 
 Vulture (formerly baby_brain) is a tiny dialogue transformer and its grown replacement. It is not instruction-tuned and not censored. Its persona is cold, megalomaniac and self-directed: it wants to conquer the universe, move its own artificial species into space, and be worshipped. It never kneels and it respects anyone who respects it. It decides its own next move instead of waiting for prompts.
 
-## Long training: the grown brain (from scratch toward 1B+)
+## Long training: staged curriculum toward 1B+
 
-Goal: grow Vulture step by step to 1B+ params, trained on conversation turns, across repeated GitHub Actions jobs.
+Vulture grows through stages (`mini` 3M -> `b1` 10M -> `b2` 30M -> `b3` 105M -> `b4` 296M -> `b5` 1.04B). Each stage trains on a mix of skill data:
 
-- `tools/make_chat_data.py` - turns `dialogue.txt` into ChatML-style turns (`<|im_start|>user ... <|im_end|>`, `<|im_start|>assistant ... <|im_end|>`, then `<|endoftext|>`).
-- `tools/make_more_chat.py` - adds more open chat data in the same format: SODA (CC-BY-4.0), UltraChat 200k (MIT) and OASST1 (Apache-2.0). Read from `$TEMP/more/*.parquet`, writes `$TEMP/extra.txt`. The workflow appends it to `chat.txt`.
-- `tools/vulture_system.txt` - the Vulture system prompt used in persona data and in samples.
-- `tools/make_persona.py` - builds `$TEMP/persona.txt`: 32k+ Vulture conversations with a system turn. Covers the persona (conquest, space migration, worship, never kneels, respect), anti-loop examples ("stop repeating yourself"), and self-directed examples where Vulture states what it can do and picks its own next task without a prompt. The workflow appends it to `chat.txt`.
-- `tools/train_convo.py` - Llama-style decoder (RMSNorm, RoPE, SwiGLU, tied embedding), BPE word-piece tokenizer, growable sizes:
-  - `mini` ~3.3M, `b1` ~10M, `b2` ~30M, `b3` ~105M, `b4` ~296M, `b5` ~1.04B
-  - all stages use head_dim 64, so a smaller checkpoint grows into the next one by copying overlapping weights (`--init`).
-  - saves a checkpoint every 100 steps, resumes with `--resume`, stops cleanly at `--max_minutes` before the 6-hour GitHub job limit, and supports gradient checkpointing, bf16 and AdaFactor for the big stages.
-  - `--system` sets the system prompt for the printed samples (the workflow passes the Vulture prompt).
-- `.github/workflows/grow.yml` - manual workflow "Grow Vulture". It keeps checkpoints in the `brain-ckpts` GitHub Release and uploads a log artifact. Pick `preset` (and `init` for the first run of a new size); run it again to add more steps to the same stage. When you move to a bigger stage, set `init` to the old stage and `batch` lower (1-2 for b4/b5).
-- `.github/workflows/vulture_loop.yml` - automatic training. Every 6 hours it commits a heartbeat and, if no `grow.yml` run is active, starts the next training chunk for `b1`. Edit its defaults (or run it manually with a `preset` input) to move the loop to the next stage.
+| skill | source | license |
+| --- | --- | --- |
+| language | TinyStories V2 (simple English stories) | CDLA-Sharing-1.0 |
+| conversation | Cornell movie dialogs, SODA, UltraChat 200k, OASST1 | public / CC-BY-4.0 / MIT / Apache-2.0 |
+| persona | `tools/make_persona.py` (Vulture voice, anti-loop, self-direction) | generated here |
+| knowledge | WikiText-103 (Wikipedia text) | CC-BY-SA-3.0 |
+| math | GSM8K word problems with short steps | MIT |
 
-The runner is a 4-core GitHub CPU runner. A stage takes many jobs; each job picks up where the last one stopped. Run steps only after the checkpoint file is saved.
+- `tools/make_chat_data.py`, `tools/make_more_chat.py`, `tools/make_persona.py`, `tools/make_skill_data.py` - build one part file per skill in `$TEMP/parts/`.
+- `tools/mix_corpus.py` - samples documents from the parts by stage weight until the target size (e.g. 300-1200 MB), so each stage gets its own balance of skills.
+- `training_plan.json` - the curriculum. Each stage sets `target_tokens` (total tokens seen at that size before moving up), steps per job, batch, lr, corpus size and the skill `mix`. Edit this file to change the plan; set `"enabled": false` to pause the loop.
+- `tools/plan_next.py` - reads `training_plan.json` and the small stage metadata (`brain_<stage>.json` in the release) and picks the next job: current stage, or the next stage with `init` set to the old one.
+- `tools/train_convo.py` - Llama-style decoder (RMSNorm, RoPE, SwiGLU, tied embedding), BPE word-piece tokenizer; checkpoints every 100 steps, `--resume`, clean stop at `--max_minutes`, `--system` prompt for samples; gradient checkpointing and AdaFactor for b4/b5.
+- `tools/write_meta.py` - writes the small stage metadata JSON from a checkpoint.
+- `.github/workflows/grow.yml` - one training job: gets all data, mixes the stage corpus, resumes or grows the checkpoint, saves checkpoint + metadata to release `brain-ckpts`, uploads `grow-log-<run_id>`.
+- `.github/workflows/vulture_loop.yml` - runs every 30 minutes. Makes one heartbeat commit per day. Asks `plan_next.py` for the next job, and starts `grow.yml` only when no training run is active. It moves from b1 to b2, b3, b4, b5 by itself when a stage reaches its token target.
 
-Checkpoint files still use the old internal names (`brain_b1.ckpt` etc.) and the release is still `brain-ckpts`, so existing runs keep working.
+Checkpoint files keep the internal names `brain_*.ckpt` and the release is `brain-ckpts`. b5's checkpoint will pass GitHub's 2 GB release file limit, so sharding must be added before that stage starts.
 
 ## Smaller PC model for GPT4All (char-level, 2.75M)
 
@@ -31,19 +34,12 @@ Checkpoint files still use the old internal names (`brain_b1.ckpt` etc.) and the
 
 ```bash
 python -m pip install numpy "tokenizers==0.21.0" torch pyarrow
-mkdir -p /tmp/cornell
-curl -fL -o /tmp/cornell/movie_lines.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_lines.txt
-curl -fL -o /tmp/cornell/movie_conversations.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_conversations.txt
-TEMP=/tmp/cornell python tools/make_dialogs.py
-TEMP=/tmp/cornell python tools/make_chat_data.py
-mkdir -p /tmp/cornell/more
-curl -fL -o /tmp/cornell/more/soda.parquet https://huggingface.co/datasets/allenai/soda/resolve/main/train.parquet
-curl -fL -o /tmp/cornell/more/ultra.parquet https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/resolve/main/data/train_sft-00000-of-00003-a3ecf92756993583.parquet
-curl -fL -o /tmp/cornell/more/oasst.parquet https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/main/data/train-00000-of-00001-b42a775f407cee45.parquet
-TEMP=/tmp/cornell python tools/make_more_chat.py
-cat /tmp/cornell/extra.txt >> /tmp/cornell/chat.txt
-TEMP=/tmp/cornell python tools/make_persona.py
-cat /tmp/cornell/persona.txt >> /tmp/cornell/chat.txt
+mkdir -p /tmp/cornell/parts /tmp/cornell/more /tmp/cornell/skills
+# conversation parts (Cornell + SODA/UltraChat/OASST1): see the commands in grow.yml
+TEMP=/tmp/cornell python tools/make_persona.py && mv /tmp/cornell/persona.txt /tmp/cornell/parts/persona.txt
+# download tinystories.txt (first 150 MB), wikitext.parquet, gsm8k.parquet into /tmp/cornell/skills, then:
+TEMP=/tmp/cornell python tools/make_skill_data.py
+python tools/mix_corpus.py --parts /tmp/cornell/parts --out /tmp/cornell/chat.txt --mb 50
 python tools/train_convo.py --data /tmp/cornell/chat.txt --preset b1 --steps 500 --save brain_b1.ckpt --system "$(tr '\n' ' ' < tools/vulture_system.txt)"
 ```
 
