@@ -4,18 +4,27 @@
 Architecture: Llama-style decoder for easy GGUF export later.
   token embedding (tied output) -> N blocks of [RMSNorm -> RoPE attention -> +x,
   RMSNorm -> SwiGLU MLP -> +x] -> RMSNorm -> tied lm head.
-Trains on BPE word-piece tokens of ChatML-style dialogue turns.
+Trains on BPE word-piece tokens of ChatML-style dialogue turns:
+  <|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n...<|im_end|>\n<|endoftext|>
 
 Presets (head_dim = 64 for every stage, so weights can be grown by slicing):
   mini ~3.3M  L=4  D=192  H=3  FF=512
-  b1   ~10.2M L=6  D=320  H=5  FF=896
+  b1   ~10.3M L=6  D=320  H=5  FF=896
   b2   ~29.9M L=8  D=512  H=8  FF=1408
   b3   ~105M  L=14 D=768  H=12 FF=2048
   b4   ~296M  L=18 D=1152 H=18 FF=3072
   b5   ~1.04B L=20 D=2048 H=32 FF=5632
+
+Run fresh:
+  python tools/train_convo.py --data /tmp/cornell/chat.txt --preset mini \
+      --tokenizer_out tok.json --steps 200 --save ckpt.pt
+Grow / continue from a checkpoint (adds --steps more steps each call):
+  python tools/train_convo.py --data /tmp/cornell/chat.txt --preset b1 \
+      --init brain_mini.ckpt --steps 3000 --save brain_b1.ckpt --grad_checkpoint
 """
 
 import argparse
+import json
 import math
 import os
 import time
@@ -236,17 +245,34 @@ def get_tokenizer(args, ck=None):
     return tok
 
 
-def encode_corpus(tok, path):
+def encode_corpus(tok, path, batch_docs=1000):
     eot = tok.token_to_id("<|endoftext|>")
     text = open(path, "r", encoding="utf-8", errors="ignore").read()
-    docs = [d for d in text.split("<|endoftext|>") if d.strip()]
-    encs = tok.encode_batch([d + "<|endoftext|>" for d in docs])
+    print("encoding corpus %s (%.1f MB) in batches of %d docs..." % (
+        path, len(text) / 1e6, batch_docs), flush=True)
     parts = []
-    for e in encs:
-        parts.append(np.asarray(e.ids, dtype=np.int32))
+    ndocs = 0
+
+    def flush(buf):
+        nonlocal ndocs
+        for e in tok.encode_batch(buf):
+            parts.append(np.asarray(e.ids, dtype=np.int32))
+        ndocs += len(buf)
+        buf.clear()
+
+    buf = []
+    for d in text.split("<|endoftext|>"):
+        if not d.strip():
+            continue
+        buf.append(d + "<|endoftext|>")
+        if len(buf) >= batch_docs:
+            flush(buf)
+    if buf:
+        flush(buf)
     ids = np.concatenate(parts)
+    del parts, text
     print("encoded %d docs -> %d tokens (eot %d)" % (
-        len(docs), len(ids), eot), flush=True)
+        ndocs, len(ids), eot), flush=True)
     return ids, eot
 
 
@@ -292,7 +318,8 @@ def main():
     ap.add_argument("--preset", default="b1", choices=list(PRESETS))
     ap.add_argument("--T", type=int, default=512)
     ap.add_argument("--vocab", type=int, default=8192)
-    ap.add_argument("--steps", type=int, default=200)
+    ap.add_argument("--steps", type=int, default=200,
+                    help="steps to run in this call (each call resumes)")
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--grad_accum", type=int, default=1)
     ap.add_argument("--lr", type=float, default=6e-4)
@@ -305,11 +332,12 @@ def main():
     ap.add_argument("--grad_checkpoint", action="store_true")
     ap.add_argument("--tokenizer_out", default="")
     ap.add_argument("--retrain_tokenizer", action="store_true")
-    ap.add_argument("--init", default="")
-    ap.add_argument("--resume", default="")
+    ap.add_argument("--init", default="", help="checkpoint to grow from")
+    ap.add_argument("--resume", default="", help="checkpoint to continue")
     ap.add_argument("--save", default="brain.ckpt")
     ap.add_argument("--save_every", type=int, default=200)
-    ap.add_argument("--max_minutes", type=float, default=0)
+    ap.add_argument("--max_minutes", type=float, default=0,
+                    help="stop cleanly before the GitHub 6h job limit")
     ap.add_argument("--log_every", type=int, default=10)
     ap.add_argument("--val_every", type=int, default=100)
     ap.add_argument("--sample_every", type=int, default=200)
@@ -385,6 +413,7 @@ def main():
     rng = np.random.default_rng(123 + step)
     running = None
     steps_done = 0
+    stopped_early = False
     for i in range(args.steps):
         global_step = step + i + 1
         lr_mult = min(1.0, (i + 1) / max(1, args.warmup))
@@ -423,11 +452,12 @@ def main():
         if args.sample_every and global_step % args.sample_every == 0:
             print("step %6d SAMPLE %r" % (
                 global_step, sample_reply(model, tok)), flush=True)
-        if args.save_every and (steps_done % args.save_every == 0 and
-                                steps_done < args.steps):
+        if args.save_every and \
+                (steps_done % args.save_every == 0 and steps_done < args.steps):
             save_ckpt(args.save, model, tok_json, global_step, tokens_seen)
         if args.max_minutes and (time.time() - t_start) / 60.0 >= args.max_minutes:
             print("time limit reached at step %d" % global_step, flush=True)
+            stopped_early = True
             break
 
     final_step = step + steps_done
