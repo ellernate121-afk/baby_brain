@@ -4,10 +4,6 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
-    inputs:
-      preset:
-        description: "Model stage to keep training"
-        default: "b1"
 
 permissions:
   actions: write
@@ -35,15 +31,30 @@ jobs:
           git commit -m "training heartbeat" || true
           git push || true
 
+      - name: Decide next training job from plan
+        id: plan
+        run: python tools/plan_next.py
+
       - name: Dispatch next training chunk if idle
+        if: steps.plan.outputs.run == 'true'
+        env:
+          PRESET: ${{ steps.plan.outputs.preset }}
+          INIT: ${{ steps.plan.outputs.init }}
+          STEPS: ${{ steps.plan.outputs.steps }}
+          BATCH: ${{ steps.plan.outputs.batch }}
+          LR: ${{ steps.plan.outputs.lr }}
+          MINUTES: ${{ steps.plan.outputs.minutes }}
+          CORPUS_MB: ${{ steps.plan.outputs.corpus_mb }}
+          MIX: ${{ steps.plan.outputs.mix }}
         run: |
-          preset="${{ inputs.preset || 'b1' }}"
           active=$(gh run list --workflow grow.yml --status in_progress --json databaseId --jq 'length')
           queued=$(gh run list --workflow grow.yml --status queued --json databaseId --jq 'length')
           if [ "$active" -gt 0 ] || [ "$queued" -gt 0 ]; then
             echo "training already active (running=$active queued=$queued)"
             exit 0
           fi
-          echo "no training running; starting a chunk for $preset"
+          echo "starting next Vulture chunk: $PRESET (${{ steps.plan.outputs.note }})"
           gh workflow run grow.yml --ref main \
-            -f preset="$preset" -f init=mini -f steps=2400 -f batch=8 -f lr=6e-4 -f minutes=330
+            -f preset="$PRESET" -f init="$INIT" -f steps="$STEPS" \
+            -f batch="$BATCH" -f lr="$LR" -f minutes="$MINUTES" \
+            -f corpus_mb="$CORPUS_MB" -f mix="$MIX"
