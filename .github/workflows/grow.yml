@@ -76,6 +76,8 @@ jobs:
         run: |
           TEMP=/tmp/cornell python tools/make_persona.py
           mv /tmp/cornell/persona.txt /tmp/cornell/parts/persona.txt
+          TEMP=/tmp/cornell python tools/make_flex.py
+          mv /tmp/cornell/flex.txt /tmp/cornell/parts/flex.txt
 
       - name: Get language, knowledge and math data
         run: |
