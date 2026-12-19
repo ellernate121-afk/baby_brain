@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conversation-first baby_brain trainer, growable from ~3M to 1.05B params.
+"""Conversation-first Vulture trainer, growable from ~3M to 1.05B params.
 
 Architecture: Llama-style decoder for easy GGUF export later.
   token embedding (tied output) -> N blocks of [RMSNorm -> RoPE attention -> +x,
@@ -277,9 +277,13 @@ def encode_corpus(tok, path, batch_docs=1000):
 
 
 @torch.no_grad()
-def sample_reply(model, tok, prompt="Hi. How are you?", n=80, temp=0.8, seed=7):
+def sample_reply(model, tok, prompt="Hi. How are you?", n=80, temp=0.8, seed=7,
+                 system=""):
     model.eval()
-    text = "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n" % prompt
+    text = ""
+    if system:
+        text += "<|im_start|>system\n%s<|im_end|>\n" % system
+    text += "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n" % prompt
     ids = tok.encode(text, add_special_tokens=False).ids
     g = torch.Generator().manual_seed(seed)
     stop = {tok.token_to_id("<|im_end|>"), tok.token_to_id("<|endoftext|>")}
@@ -342,6 +346,8 @@ def main():
     ap.add_argument("--val_every", type=int, default=100)
     ap.add_argument("--sample_every", type=int, default=200)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--system", default="",
+                    help="system prompt used when printing samples")
     args = ap.parse_args()
 
     torch.set_num_threads(args.threads)
@@ -451,7 +457,8 @@ def main():
                 global_step, eval_loss(model, vbatches)), flush=True)
         if args.sample_every and global_step % args.sample_every == 0:
             print("step %6d SAMPLE %r" % (
-                global_step, sample_reply(model, tok)), flush=True)
+                global_step, sample_reply(model, tok,
+                                          system=args.system)), flush=True)
         if args.save_every and \
                 (steps_done % args.save_every == 0 and steps_done < args.steps):
             save_ckpt(args.save, model, tok_json, global_step, tokens_seen)
@@ -467,7 +474,7 @@ def main():
     if args.val_every:
         print("final VAL loss %.4f" % eval_loss(model, vbatches), flush=True)
     print("--- sample ---")
-    print(sample_reply(model, tok, n=100), flush=True)
+    print(sample_reply(model, tok, n=100, system=args.system), flush=True)
     save_ckpt(args.save, model, tok_json, final_step, tokens_seen)
 
 
