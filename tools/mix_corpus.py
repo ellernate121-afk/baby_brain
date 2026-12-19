@@ -3,7 +3,7 @@
 
 Every part file holds documents separated by <|endoftext|>.
 A stage gives a weight per skill, e.g.
-  {"language":20,"conversation":35,"persona":20,"knowledge":17,"math":8}
+  {"language":20,"conversation":35,"persona":20,"flex":15,"knowledge":17,"math":8}
 The mixer samples documents until it reaches --mb megabytes, so each
 training stage learns a different balance of skills and never stops
 learning the others.
@@ -21,6 +21,7 @@ PARTS = {
     "language": ["language.txt"],
     "conversation": ["conversation_cornell.txt", "conversation_extra.txt"],
     "persona": ["persona.txt"],
+    "flex": ["flex.txt"],
     "knowledge": ["knowledge.txt"],
     "math": ["math.txt"],
 }
@@ -58,8 +59,8 @@ def main():
 
     import json
     mix = json.loads(args.mix) if args.mix else {
-        "language": 20, "conversation": 35, "persona": 20,
-        "knowledge": 17, "math": 8,
+        "language": 20, "conversation": 33, "persona": 14, "flex": 15,
+        "knowledge": 11, "math": 7,
     }
     target = int(args.mb * 1000 * 1000)
     rng = random.Random(args.seed)
@@ -83,7 +84,9 @@ def main():
     if not cats:
         raise SystemExit("no part files found in " + args.parts)
 
+    # Normalize conversation halves to their share of the category.
     fds = {}
+    total = 0
     wrote = 0
     counts = {name: 0 for name, _, _ in cats}
     names = [c[0] for c in cats]
