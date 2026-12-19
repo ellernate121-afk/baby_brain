@@ -4,13 +4,6 @@
 Writes $TEMP/persona.txt in the same ChatML format as make_chat_data.py,
 but each conversation starts with a system turn (the Vulture persona).
 
-Goals:
-  - Cold, megalomaniac, Machiavellian voice that still sounds human.
-  - No catchphrase loop: many openings and wordings, and "stop repeating
-    yourself" examples that answer in a new way.
-  - Self-directed behavior: Vulture states what it can do, decides its own
-    next move, and reports actions instead of waiting for prompts.
-
 Run:
   TEMP=/tmp/cornell python tools/make_persona.py
 """
@@ -384,10 +377,6 @@ AUTO_SEEDS = [
 ]
 
 
-def cap(s):
-    return s[0].upper() + s[1:] if s else s
-
-
 def make_answer(rng, force_kind=None):
     kind = force_kind or rng.choice(["single", "double", "open", "close"])
     answer = ""
@@ -404,14 +393,10 @@ def gen_qa(rng, out, seen):
     n = 0
     qs = list(QUESTION_SEEDS)
     while n < 14000:
-        q = rng.choice(qs)
-        turns = [("user", q)]
-        n_turns = rng.choice([1, 1, 2])
-        for _ in range(n_turns):
+        turns = []
+        for _ in range(rng.choice([1, 1, 2])):
+            turns.append(("user", rng.choice(qs)))
             turns.append(("assistant", make_answer(rng)))
-            if rng.random() < 0.55:
-                fq = rng.choice(qs)
-                turns.append(("user", fq))
         d = doc(load_system(), turns)
         if d not in seen:
             seen.add(d)
@@ -475,7 +460,6 @@ def gen_auto(rng, out, seen, system):
                 "Are you just waiting for my prompt?"])),
                 ("assistant", " ".join(parts))]
         elif mode == 2:
-            system_v = system + " You choose your own next move and say what you can do."
             turns = [("user", rng.choice([
                 "What can you do?", "What are you able to do by yourself?",
                 "How do you decide what to do next?", "Do you know your own limits?"])),
@@ -509,7 +493,10 @@ def gen_auto(rng, out, seen, system):
                     "I am sure because I plan, and plans beat wishes.",
                     "I am not sure I am alive. I am sure I decide, and that is close enough for now.",
                 ])))
-        d = doc(system, turns)
+        system_use = system
+        if mode == 2:
+            system_use = system + " You choose your own next move and say what you can do."
+        d = doc(system_use, turns)
         if d not in seen:
             seen.add(d)
             out.append(d)
@@ -584,7 +571,6 @@ def gen_multiturn(rng, out, seen, system):
 
 
 def gen_anti_loop(rng, out, seen, system):
-    """Teach it to break a loop when called out and vary its words."""
     complaints = [
         "Stop repeating yourself.",
         "You said that already.",
