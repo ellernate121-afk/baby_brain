@@ -1,0 +1,101 @@
+name: Grow baby_brain
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Model stage (mini=3M, b1=10M, b2=30M, b3=105M, b4=296M, b5=1.04B)"
+        default: "b1"
+      init:
+        description: "Grow from this smaller preset (only if the target preset has no checkpoint yet)"
+        default: "mini"
+      steps:
+        description: "Steps to run in this job (it stops cleanly at the time limit)"
+        default: "1200"
+      batch:
+        description: "Micro batch size (use 1-2 for b4/b5)"
+        default: "8"
+      lr:
+        description: "Learning rate"
+        default: "6e-4"
+      minutes:
+        description: "Time limit in minutes (runner max is 360)"
+        default: "330"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: grow-${{ inputs.preset }}
+  cancel-in-progress: false
+
+jobs:
+  grow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy "tokenizers==0.21.0"
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Get chat corpus
+        run: |
+          mkdir -p /tmp/cornell
+          curl -fL -o /tmp/cornell/movie_lines.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_lines.txt
+          curl -fL -o /tmp/cornell/movie_conversations.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_conversations.txt
+          TEMP=/tmp/cornell python tools/make_dialogs.py
+          TEMP=/tmp/cornell python tools/make_chat_data.py
+
+      - name: Get checkpoint release
+        run: |
+          mkdir -p ckpt
+          gh release view brain-ckpts >/dev/null 2>&1 || \
+            gh release create brain-ckpts --title "baby_brain checkpoints" --notes "Checkpoints for long-running grown training."
+          target="brain_${{ inputs.preset }}.ckpt"
+          gh release download brain-ckpts --pattern "$target" --dir ckpt --clobber || true
+          if [ ! -f "ckpt/$target" ] && [ -n "${{ inputs.init }}" ]; then
+            gh release download brain-ckpts --pattern "brain_${{ inputs.init }}.ckpt" --dir ckpt --clobber || true
+          fi
+          ls -lh ckpt || true
+
+      - name: Train chunk
+        run: |
+          preset="${{ inputs.preset }}"
+          target="ckpt/brain_${preset}.ckpt"
+          args="--data /tmp/cornell/chat.txt --preset $preset --T 512 --vocab 8192 --steps ${{ inputs.steps }} --batch ${{ inputs.batch }} --threads 4 --lr ${{ inputs.lr }} --max_minutes ${{ inputs.minutes }} --save $target --save_every 100 --val_every 50 --sample_every 100 --tokenizer_out /tmp/cornell/tok.json"
+          case "$preset" in
+            b4|b5) args="$args --grad_checkpoint --optimizer adafactor";;
+          esac
+          if [ -f "$target" ]; then
+            args="$args --resume $target"
+          elif [ -n "${{ inputs.init }}" ] && [ -f "ckpt/brain_${{ inputs.init }}.ckpt" ]; then
+            args="$args --init ckpt/brain_${{ inputs.init }}.ckpt"
+          fi
+          echo "$args"
+          python tools/train_convo.py $args 2>&1 | tee train.log
+
+      - name: Save checkpoint
+        if: always()
+        run: |
+          target="ckpt/brain_${{ inputs.preset }}.ckpt"
+          if [ -f "$target" ]; then
+            gh release upload brain-ckpts "$target" --clobber
+          fi
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grow-log-${{ github.run_id }}
+          path: train.log
+          retention-days: 30
