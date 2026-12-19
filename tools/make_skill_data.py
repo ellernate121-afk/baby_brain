@@ -22,8 +22,15 @@ import sys
 MAX_CHARS = int(os.environ.get("SKILL_MAX_MB", "160")) * 1000 * 1000
 TAG_RE = re.compile(r"<\|(im_start|im_end|endoftext)\|>")
 SPACE_RE = re.compile(r"[ \t]+")
-WIKI_LINE_SKIP = ("<", "=", "{", "}", "|", "[[File:", "[[Image:",
-                  "Category:", "See also", "References")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+def load_system():
+    path = os.path.join(HERE, "vulture_system.txt")
+    if os.path.exists(path):
+        text = open(path, "r", encoding="utf-8").read().strip()
+        if text:
+            return text
+    return "You are Vulture."
 
 
 def clean(text):
@@ -109,6 +116,7 @@ def make_math(skills, parts):
         return
     import pyarrow.parquet as pq
     out = os.path.join(parts, "math.txt")
+    system = load_system()
     n = 0
     with open(out, "w", encoding="utf-8") as g:
         pf = pq.ParquetFile(path)
@@ -125,9 +133,10 @@ def make_math(skills, parts):
                     parts_ = a.split("####")
                     a = parts_[0].strip() + "\nThe answer is " + parts_[-1].strip() + "."
                 a = a.replace("<<", "").replace(">>", "")
-                doc = ("<|im_start|>user\n%s<|im_end|>\n"
+                doc = ("<|im_start|>system\n%s<|im_end|>\n"
+                       "<|im_start|>user\n%s<|im_end|>\n"
                        "<|im_start|>assistant\n%s<|im_end|>\n<|endoftext|>\n"
-                       % (q, a))
+                       % (clean(system), q, a))
                 g.write(doc)
                 n += 1
     print("math: %d problems" % n, flush=True)
