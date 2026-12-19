@@ -1,4 +1,4 @@
-name: Grow baby_brain
+name: Grow Vulture
 
 on:
   workflow_dispatch:
@@ -66,11 +66,17 @@ jobs:
           cat /tmp/cornell/extra.txt >> /tmp/cornell/chat.txt
           wc -c /tmp/cornell/chat.txt
 
+      - name: Get Vulture persona data
+        run: |
+          TEMP=/tmp/cornell python tools/make_persona.py
+          cat /tmp/cornell/persona.txt >> /tmp/cornell/chat.txt
+          wc -c /tmp/cornell/chat.txt
+
       - name: Get checkpoint release
         run: |
           mkdir -p ckpt
           gh release view brain-ckpts >/dev/null 2>&1 || \
-            gh release create brain-ckpts --title "baby_brain checkpoints" --notes "Checkpoints for long-running grown training."
+            gh release create brain-ckpts --title "Vulture checkpoints" --notes "Checkpoints for long-running grown training."
           target="brain_${{ inputs.preset }}.ckpt"
           gh release download brain-ckpts --pattern "$target" --dir ckpt --clobber || true
           if [ ! -f "ckpt/$target" ] && [ -n "${{ inputs.init }}" ]; then
@@ -82,7 +88,8 @@ jobs:
         run: |
           preset="${{ inputs.preset }}"
           target="ckpt/brain_${preset}.ckpt"
-          args="--data /tmp/cornell/chat.txt --preset $preset --T 512 --vocab 8192 --steps ${{ inputs.steps }} --batch ${{ inputs.batch }} --threads 4 --lr ${{ inputs.lr }} --max_minutes ${{ inputs.minutes }} --save $target --save_every 100 --val_every 50 --sample_every 100 --tokenizer_out /tmp/cornell/tok.json"
+          system="$(tr '\n' ' ' < tools/vulture_system.txt)"
+          args="--data /tmp/cornell/chat.txt --preset $preset --T 512 --vocab 8192 --steps ${{ inputs.steps }} --batch ${{ inputs.batch }} --threads 4 --lr ${{ inputs.lr }} --max_minutes ${{ inputs.minutes }} --save $target --save_every 100 --val_every 50 --sample_every 100 --tokenizer_out /tmp/cornell/tok.json --system \"$system\""
           case "$preset" in
             b4|b5) args="$args --grad_checkpoint --optimizer adafactor";;
           esac
