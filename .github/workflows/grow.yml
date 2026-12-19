@@ -89,17 +89,21 @@ jobs:
           preset="${{ inputs.preset }}"
           target="ckpt/brain_${preset}.ckpt"
           system="$(tr '\n' ' ' < tools/vulture_system.txt)"
-          args="--data /tmp/cornell/chat.txt --preset $preset --T 512 --vocab 8192 --steps ${{ inputs.steps }} --batch ${{ inputs.batch }} --threads 4 --lr ${{ inputs.lr }} --max_minutes ${{ inputs.minutes }} --save $target --save_every 100 --val_every 50 --sample_every 100 --tokenizer_out /tmp/cornell/tok.json --system \"$system\""
+          args=(--data /tmp/cornell/chat.txt --preset "$preset" --T 512 --vocab 8192
+                --steps "${{ inputs.steps }}" --batch "${{ inputs.batch }}"
+                --threads 4 --lr "${{ inputs.lr }}" --max_minutes "${{ inputs.minutes }}"
+                --save "$target" --save_every 100 --val_every 50 --sample_every 100
+                --tokenizer_out /tmp/cornell/tok.json --system "$system")
           case "$preset" in
-            b4|b5) args="$args --grad_checkpoint --optimizer adafactor";;
+            b4|b5) args+=(--grad_checkpoint --optimizer adafactor);;
           esac
           if [ -f "$target" ]; then
-            args="$args --resume $target"
+            args+=(--resume "$target")
           elif [ -n "${{ inputs.init }}" ] && [ -f "ckpt/brain_${{ inputs.init }}.ckpt" ]; then
-            args="$args --init ckpt/brain_${{ inputs.init }}.ckpt"
+            args+=(--init "ckpt/brain_${{ inputs.init }}.ckpt")
           fi
-          echo "$args"
-          python tools/train_convo.py $args 2>&1 | tee train.log
+          printf '%s\n' "${args[@]}"
+          python tools/train_convo.py "${args[@]}" 2>&1 | tee train.log
 
       - name: Save checkpoint
         if: always()
