@@ -45,7 +45,7 @@ jobs:
       - name: Install packages
         run: |
           python -m pip install --upgrade pip
-          pip install numpy "tokenizers==0.21.0"
+          pip install numpy "tokenizers==0.21.0" pyarrow
           pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Get chat corpus
@@ -55,6 +55,16 @@ jobs:
           curl -fL -o /tmp/cornell/movie_conversations.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_conversations.txt
           TEMP=/tmp/cornell python tools/make_dialogs.py
           TEMP=/tmp/cornell python tools/make_chat_data.py
+
+      - name: Get more chat corpora
+        run: |
+          mkdir -p /tmp/cornell/more
+          curl -fL -o /tmp/cornell/more/soda.parquet https://huggingface.co/datasets/allenai/soda/resolve/main/train.parquet
+          curl -fL -o /tmp/cornell/more/ultra.parquet https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/resolve/main/data/train_sft-00000-of-00003-a3ecf92756993583.parquet
+          curl -fL -o /tmp/cornell/more/oasst.parquet https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/main/data/train-00000-of-00001-b42a775f407cee45.parquet
+          TEMP=/tmp/cornell python tools/make_more_chat.py
+          cat /tmp/cornell/extra.txt >> /tmp/cornell/chat.txt
+          wc -c /tmp/cornell/chat.txt
 
       - name: Get checkpoint release
         run: |
