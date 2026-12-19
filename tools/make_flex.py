@@ -716,7 +716,7 @@ def gen_stories(rng, out, seen, system, n_target=4000, max_tries=200000):
         ])
         text = rng.choice(texts)
         if rng.random() < 0.3:
-            text = rng.choice(["Listen, then. ", "Fine. ", "Short one. "])
+            text = rng.choice(["Listen, then. ", "Fine. ", "Short one. "]) + text
         if rng.random() < 0.35:
             text += " " + rng.choice(FLAVOR)
         turns = [("user", q), ("assistant", text)]
