@@ -11,7 +11,7 @@ on:
         default: "mini"
       steps:
         description: "Steps to run in this job (it stops cleanly at the time limit)"
-        default: "1200"
+        default: "2400"
       batch:
         description: "Micro batch size (use 1-2 for b4/b5)"
         default: "8"
@@ -21,6 +21,12 @@ on:
       minutes:
         description: "Time limit in minutes (runner max is 360)"
         default: "330"
+      mix:
+        description: "Skill mix JSON (e.g. {\"language\":25,\"conversation\":32,\"persona\":20,\"knowledge\":15,\"math\":8})"
+        default: ""
+      corpus_mb:
+        description: "Size of the mixed corpus in MB for this job"
+        default: "300"
 
 permissions:
   contents: write
@@ -50,11 +56,12 @@ jobs:
 
       - name: Get chat corpus
         run: |
-          mkdir -p /tmp/cornell
+          mkdir -p /tmp/cornell/parts
           curl -fL -o /tmp/cornell/movie_lines.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_lines.txt
           curl -fL -o /tmp/cornell/movie_conversations.txt https://huggingface.co/datasets/spawn99/CornellMovieDialogCorpus/resolve/main/movie_conversations.txt
           TEMP=/tmp/cornell python tools/make_dialogs.py
           TEMP=/tmp/cornell python tools/make_chat_data.py
+          mv /tmp/cornell/chat.txt /tmp/cornell/parts/conversation_cornell.txt
 
       - name: Get more chat corpora
         run: |
@@ -63,20 +70,33 @@ jobs:
           curl -fL -o /tmp/cornell/more/ultra.parquet https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/resolve/main/data/train_sft-00000-of-00003-a3ecf92756993583.parquet
           curl -fL -o /tmp/cornell/more/oasst.parquet https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/main/data/train-00000-of-00001-b42a775f407cee45.parquet
           TEMP=/tmp/cornell python tools/make_more_chat.py
-          cat /tmp/cornell/extra.txt >> /tmp/cornell/chat.txt
-          wc -c /tmp/cornell/chat.txt
+          mv /tmp/cornell/extra.txt /tmp/cornell/parts/conversation_extra.txt
 
       - name: Get Vulture persona data
         run: |
           TEMP=/tmp/cornell python tools/make_persona.py
-          cat /tmp/cornell/persona.txt >> /tmp/cornell/chat.txt
+          mv /tmp/cornell/persona.txt /tmp/cornell/parts/persona.txt
+
+      - name: Get language, knowledge and math data
+        run: |
+          mkdir -p /tmp/cornell/skills
+          curl -fL -r 0-157286399 -o /tmp/cornell/skills/tinystories.txt https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-train.txt
+          curl -fL -o /tmp/cornell/skills/wikitext.parquet https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/train-00000-of-00002.parquet
+          curl -fL -o /tmp/cornell/skills/gsm8k.parquet https://huggingface.co/datasets/openai/gsm8k/resolve/main/main/train-00000-of-00001.parquet
+          TEMP=/tmp/cornell python tools/make_skill_data.py
+          ls -lh /tmp/cornell/parts
+
+      - name: Mix stage corpus
+        run: |
+          python tools/mix_corpus.py --parts /tmp/cornell/parts --out /tmp/cornell/chat.txt \
+            --mix '${{ inputs.mix }}' --mb "${{ inputs.corpus_mb }}"
           wc -c /tmp/cornell/chat.txt
 
       - name: Get checkpoint release
         run: |
           mkdir -p ckpt
           gh release view brain-ckpts >/dev/null 2>&1 || \
-            gh release create brain-ckpts --title "Vulture checkpoints" --notes "Checkpoints for long-running grown training."
+            gh release create brain-ckpts --title "Vulture checkpoints" --notes "Checkpoints and stage metadata for long-running grown training."
           target="brain_${{ inputs.preset }}.ckpt"
           gh release download brain-ckpts --pattern "$target" --dir ckpt --clobber || true
           if [ ! -f "ckpt/$target" ] && [ -n "${{ inputs.init }}" ]; then
@@ -111,6 +131,13 @@ jobs:
           target="ckpt/brain_${{ inputs.preset }}.ckpt"
           if [ -f "$target" ]; then
             gh release upload brain-ckpts "$target" --clobber
+          fi
+          meta="ckpt/brain_${{ inputs.preset }}.json"
+          if [ -f "$target" ]; then
+            python tools/write_meta.py "$target" "$meta" || true
+          fi
+          if [ -f "$meta" ]; then
+            gh release upload brain-ckpts "$meta" --clobber
           fi
 
       - name: Upload log
