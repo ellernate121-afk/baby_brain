@@ -1,0 +1,44 @@
+name: Vulture auto train
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Model stage to keep training"
+        default: "b1"
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Heartbeat commit
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > train_heartbeat.txt
+          git config user.name "vulture-loop"
+          git config user.email "vulture-loop@users.noreply.github.com"
+          git add train_heartbeat.txt
+          git commit -m "training heartbeat" || true
+          git push || true
+
+      - name: Dispatch next training chunk if idle
+        run: |
+          preset="${{ inputs.preset || 'b1' }}"
+          active=$(gh run list --workflow grow.yml --status in_progress --json databaseId --jq 'length')
+          queued=$(gh run list --workflow grow.yml --status queued --json databaseId --jq 'length')
+          if [ "$active" -gt 0 ] || [ "$queued" -gt 0 ]; then
+            echo "training already active (running=$active queued=$queued)"
+            exit 0
+          fi
+          echo "no training running; starting a chunk for $preset"
+          gh workflow run grow.yml --ref main \
+            -f preset="$preset" -f init=mini -f steps=2400 -f batch=8 -f lr=6e-4 -f minutes=330
