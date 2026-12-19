@@ -22,6 +22,8 @@ import sys
 MAX_CHARS = int(os.environ.get("SKILL_MAX_MB", "160")) * 1000 * 1000
 TAG_RE = re.compile(r"<\|(im_start|im_end|endoftext)\|>")
 SPACE_RE = re.compile(r"[ \t]+")
+WIKI_LINE_SKIP = ("<", "=", "{", "}", "|", "[[File:", "[[Image:",
+                  "Category:", "See also", "References")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load_system():
