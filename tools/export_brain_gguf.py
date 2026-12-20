@@ -2,8 +2,9 @@
 """Export a brain_v1 checkpoint to a llama-architecture GGUF for GPT4All.
 
 The Brain model is a Llama-style decoder (RMSNorm, RoPE, SwiGLU, tied head),
-so llama.cpp "llama" arch runs it. Q and K rows are permuted from the
-even/odd RoPE layout to the llama.cpp interleaved layout.
+so llama.cpp "llama" arch runs it. The Brain RoPE pairs even/odd dims
+(x[..., ::2], x[..., 1::2]), which is already the llama.cpp layout, so Q/K
+are copied without reordering.
 
 Run:
   python tools/export_brain_gguf.py --ckpt ckpt/brain_b1.ckpt --out brain_b1.gguf
@@ -94,12 +95,13 @@ def main():
 
     n_params = 0
 
-    def T_(name, arr, perm=False):
+    def T_(name, arr, perm=False, f32=False):
         nonlocal n_params
         a = np.asarray(arr)
         if perm:
             a = permute(a, H)
-        a = np.ascontiguousarray(a, dtype=np_dtype)
+        # llama.cpp needs norm weights in f32, else it aborts on f32*f16 mul.
+        a = np.ascontiguousarray(a, dtype=np.float32 if f32 else np_dtype)
         w.add_tensor(name, a)
         n_params += a.size
 
@@ -108,16 +110,16 @@ def main():
     for i in range(L):
         p = "layers.%d." % i
         g = "blk.%d." % i
-        T_(g + "attn_norm.weight", sd[p + "attn_norm.weight"])
-        T_(g + "attn_q.weight", sd[p + "attn.q_proj.weight"], perm=True)
-        T_(g + "attn_k.weight", sd[p + "attn.k_proj.weight"], perm=True)
+        T_(g + "attn_norm.weight", sd[p + "attn_norm.weight"], f32=True)
+        T_(g + "attn_q.weight", sd[p + "attn.q_proj.weight"])
+        T_(g + "attn_k.weight", sd[p + "attn.k_proj.weight"])
         T_(g + "attn_v.weight", sd[p + "attn.v_proj.weight"])
         T_(g + "attn_output.weight", sd[p + "attn.o_proj.weight"])
-        T_(g + "ffn_norm.weight", sd[p + "ffn_norm.weight"])
+        T_(g + "ffn_norm.weight", sd[p + "ffn_norm.weight"], f32=True)
         T_(g + "ffn_gate.weight", sd[p + "mlp.gate_proj.weight"])
         T_(g + "ffn_up.weight", sd[p + "mlp.up_proj.weight"])
         T_(g + "ffn_down.weight", sd[p + "mlp.down_proj.weight"])
-    T_("output_norm.weight", sd["norm.weight"])
+    T_("output_norm.weight", sd["norm.weight"], f32=True)
     T_("output.weight", tok_w)
 
     w.write_header_to_file()
