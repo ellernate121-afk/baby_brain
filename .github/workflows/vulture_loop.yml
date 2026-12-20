@@ -44,6 +44,8 @@ jobs:
           BATCH: ${{ steps.plan.outputs.batch }}
           LR: ${{ steps.plan.outputs.lr }}
           MINUTES: ${{ steps.plan.outputs.minutes }}
+          SESSIONS: ${{ steps.plan.outputs.sessions }}
+          SESSION_MINUTES: ${{ steps.plan.outputs.session_minutes }}
           CORPUS_MB: ${{ steps.plan.outputs.corpus_mb }}
           MIX: ${{ steps.plan.outputs.mix }}
         run: |
@@ -57,4 +59,5 @@ jobs:
           gh workflow run grow.yml --ref main \
             -f preset="$PRESET" -f init="$INIT" -f steps="$STEPS" \
             -f batch="$BATCH" -f lr="$LR" -f minutes="$MINUTES" \
+            -f sessions="$SESSIONS" -f session_minutes="$SESSION_MINUTES" \
             -f corpus_mb="$CORPUS_MB" -f mix="$MIX"
