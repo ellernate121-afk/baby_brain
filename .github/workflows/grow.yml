@@ -19,8 +19,14 @@ on:
         description: "Learning rate"
         default: "6e-4"
       minutes:
-        description: "Time limit in minutes (runner max is 360)"
+        description: "Total time limit in minutes (runner max is 360)"
         default: "330"
+      sessions:
+        description: "Focused training sessions per job (each gets its own skill mix and time limit)"
+        default: "5"
+      session_minutes:
+        description: "Time limit in minutes per session"
+        default: "25"
       mix:
         description: "Skill mix JSON (e.g. {\"language\":25,\"conversation\":32,\"persona\":20,\"knowledge\":15,\"math\":8})"
         default: ""
@@ -88,12 +94,6 @@ jobs:
           TEMP=/tmp/cornell python tools/make_skill_data.py
           ls -lh /tmp/cornell/parts
 
-      - name: Mix stage corpus
-        run: |
-          python tools/mix_corpus.py --parts /tmp/cornell/parts --out /tmp/cornell/chat.txt \
-            --mix '${{ inputs.mix }}' --mb "${{ inputs.corpus_mb }}"
-          wc -c /tmp/cornell/chat.txt
-
       - name: Get checkpoint release
         run: |
           mkdir -p ckpt
@@ -112,24 +112,35 @@ jobs:
 
       - name: Train chunk
         run: |
+          set -euo pipefail
           preset="${{ inputs.preset }}"
           target="ckpt/brain_${preset}.ckpt"
           system="$(tr '\n' ' ' < tools/vulture_system.txt)"
-          args=(--data /tmp/cornell/chat.txt --preset "$preset" --T 512 --vocab 8192
-                --steps "${{ inputs.steps }}" --batch "${{ inputs.batch }}"
-                --threads 4 --lr "${{ inputs.lr }}" --max_minutes "${{ inputs.minutes }}"
-                --save "$target" --save_every 100 --val_every 50 --sample_every 100
-                --tokenizer_out /tmp/cornell/tok.json --system "$system")
-          case "$preset" in
-            b4|b5) args+=(--grad_checkpoint --optimizer adafactor);;
-          esac
-          if [ -f "$target" ]; then
-            args+=(--resume "$target")
-          elif [ -n "${{ inputs.init }}" ] && [ -f "ckpt/brain_${{ inputs.init }}.ckpt" ]; then
-            args+=(--init "ckpt/brain_${{ inputs.init }}.ckpt")
-          fi
-          printf '%s\n' "${args[@]}"
-          python tools/train_convo.py "${args[@]}" 2>&1 | tee train.log
+          sessions="${{ inputs.sessions }}"
+          per_minutes="${{ inputs.session_minutes }}"
+          per_mb=$(python -c "import sys; s=max(1,int(sys.argv[1])); mb=float(sys.argv[2]); print(max(80, int(mb / s)))" "$sessions" "${{ inputs.corpus_mb }}")
+          : > train.log
+          for ((i=0; i<sessions; i++)); do
+            mix=$(python tools/focus_mix.py --base '${{ inputs.mix }}' --index "$i")
+            echo "===== focus session $((i+1))/$sessions mix=$mix minutes=$per_minutes corpus_mb=$per_mb ====="
+            python tools/mix_corpus.py --parts /tmp/cornell/parts --out /tmp/cornell/chat.txt \
+              --mix "$mix" --mb "$per_mb"
+            args=(--data /tmp/cornell/chat.txt --preset "$preset" --T 512 --vocab 8192
+                  --steps "${{ inputs.steps }}" --batch "${{ inputs.batch }}"
+                  --threads 4 --lr "${{ inputs.lr }}" --max_minutes "$per_minutes"
+                  --save "$target" --save_every 100 --val_every 50 --sample_every 100
+                  --tokenizer_out /tmp/cornell/tok.json --system "$system")
+            case "$preset" in
+              b4|b5) args+=(--grad_checkpoint --optimizer adafactor);;
+            esac
+            if [ -f "$target" ]; then
+              args+=(--resume "$target")
+            elif [ "$i" -eq 0 ] && [ -n "${{ inputs.init }}" ] && [ -f "ckpt/brain_${{ inputs.init }}.ckpt" ]; then
+              args+=(--init "ckpt/brain_${{ inputs.init }}.ckpt")
+            fi
+            printf '%s\n' "${args[@]}"
+            python tools/train_convo.py "${args[@]}" 2>&1 | tee -a train.log
+          done
 
       - name: Save checkpoint
         if: always()
