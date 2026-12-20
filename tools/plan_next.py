@@ -4,8 +4,8 @@
 Reads the small metadata file brain_<stage>.json from release brain-ckpts to
 see how many tokens a stage has seen. The first stage under its token target
 is the active stage. Prints GitHub Actions outputs:
-  run=true/false, preset, init, steps, batch, lr, minutes, corpus_mb, mix,
-  and a one-line note.
+  run=true/false, preset, init, steps, batch, lr, minutes, sessions,
+  session_minutes, corpus_mb, mix, and a one-line note.
 """
 
 import json
@@ -63,6 +63,8 @@ def main():
                     "batch": str(st.get("batch", 8)),
                     "lr": str(st.get("lr", 0.0006)),
                     "minutes": str(st.get("minutes", 330)),
+                    "sessions": str(st.get("sessions", 5)),
+                    "session_minutes": str(st.get("session_minutes", 25)),
                     "corpus_mb": str(st.get("corpus_mb", 300)),
                     "mix": json.dumps(st.get("mix", {}), separators=(",", ":")),
                     "note": "stage %s: %d / %d tokens" % (name, tokens, target),
