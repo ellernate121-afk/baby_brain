@@ -58,6 +58,7 @@ def main():
     if merges and isinstance(merges[0], list):
         merges = ["%s %s" % (a, b) for a, b in merges]
     eot = vocab.get("<|endoftext|>", 0)
+    im_end = vocab.get("<|im_end|>", eot)
 
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     w = gguf.GGUFWriter(out, arch="llama")
@@ -81,8 +82,9 @@ def main():
     w.add_token_list(tokens)
     w.add_token_types(token_types)
     w.add_token_merges(merges)
+    # Stop the reply at the end of the assistant turn, not the doc end.
     w.add_bos_token_id(eot)
-    w.add_eos_token_id(eot)
+    w.add_eos_token_id(im_end)
     w.add_add_bos_token(False)
     w.add_add_eos_token(False)
     w.add_chat_template(
