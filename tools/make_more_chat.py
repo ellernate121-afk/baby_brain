@@ -18,12 +18,32 @@ Missing files are skipped.
 
 import os
 import re
+import sys
 
 
 MAX_TURNS = 12
 MAX_CHARS = 800
-TAG_RE = re.compile(r"<\|(im_start|im_end|endoftext)\|")
+TAG_RE = re.compile(r"<\|(im_start|im_end|endoftext)\|>")
 WS_RE = re.compile(r"[ \t]+")
+REFUSAL = (
+    "as an ai language model", "how can i assist", "how may i assist",
+    "i'm sorry, but i cannot", "i cannot assist", "i can't help with that",
+)
+
+
+def low_quality(text):
+    low = text.lower()
+    if any(p in low for p in REFUSAL):
+        return True
+    w = low.split()
+    seen = set()
+    hits = 0
+    for i in range(max(0, len(w) - 4)):
+        g = tuple(w[i:i + 5])
+        if g in seen:
+            hits += 1
+        seen.add(g)
+    return hits >= 4
 
 
 def clean(text):
@@ -57,6 +77,9 @@ def make_doc(turns):
         return None, 0
     merged = merged[:MAX_TURNS]
     merged = [(r, t[:MAX_CHARS].strip()) for r, t in merged]
+    for role, text in merged:
+        if role == "assistant" and (len(text) < 12 or low_quality(text)):
+            return None, 0
     out = []
     for role, text in merged:
         out.append("<|im_start|>%s\n%s<|im_end|>\n" % (role, text))
@@ -69,7 +92,7 @@ def from_soda(path, stats, limit):
     import pyarrow.parquet as pq
     pf = pq.ParquetFile(path)
     n = 0
-    for batch in pf.iter_batches(batch_size=4096, columns=["dialogue"]):
+    for batch in pf.iter_batches(batch_size=4096, columns=["dialogue", "speakers"]):
         for dlg in batch.column("dialogue").to_pylist():
             if n >= limit:
                 return
