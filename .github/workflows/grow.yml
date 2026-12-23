@@ -85,6 +85,13 @@ jobs:
           TEMP=/tmp/cornell python tools/make_flex.py
           mv /tmp/cornell/flex.txt /tmp/cornell/parts/flex.txt
 
+      - name: Get QA data
+        run: |
+          mkdir -p /tmp/cornell/qa
+          curl -fL -o /tmp/cornell/qa/dolly.jsonl https://huggingface.co/datasets/databricks/databricks-dolly-15k/resolve/main/databricks-dolly-15k.jsonl
+          TEMP=/tmp/cornell python tools/make_qa.py
+          mv /tmp/cornell/qa.txt /tmp/cornell/parts/qa.txt
+
       - name: Get language, knowledge and math data
         run: |
           mkdir -p /tmp/cornell/skills
@@ -109,6 +116,26 @@ jobs:
             gh release download brain-ckpts --pattern "brain_${{ inputs.init }}.ckpt" --dir ckpt --clobber || true
           fi
           ls -lh ckpt || true
+
+      - name: Self-train filter
+        run: |
+          preset="${{ inputs.preset }}"
+          case "$preset" in
+            b1|b2|b3) ;;
+            *) echo "skip self-train for $preset on CPU"; exit 0 ;;
+          esac
+          src="ckpt/brain_${preset}.ckpt"
+          if [ ! -f "$src" ] && [ -n "${{ inputs.init }}" ]; then
+            src="ckpt/brain_${{ inputs.init }}.ckpt"
+          fi
+          if [ ! -f "$src" ]; then
+            echo "skip self-train (no checkpoint yet)"
+            exit 0
+          fi
+          system="$(tr '\n' ' ' < tools/vulture_system.txt)"
+          python tools/self_train.py --ckpt "$src" --out /tmp/cornell/parts/selftrain.txt \
+            --system "$system" --threads 4 || true
+          ls -lh /tmp/cornell/parts/selftrain.txt 2>/dev/null || true
 
       - name: Train chunk
         run: |
