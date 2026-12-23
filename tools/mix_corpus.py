@@ -3,7 +3,7 @@
 
 Every part file holds documents separated by <|endoftext|>.
 A stage gives a weight per skill, e.g.
-  {"language":20,"conversation":35,"persona":20,"flex":15,"knowledge":17,"math":8}
+  {"language":20,"conversation":35,"persona":20,"knowledge":17,"math":8}
 The mixer samples documents until it reaches --mb megabytes, so each
 training stage learns a different balance of skills and never stops
 learning the others.
@@ -24,6 +24,8 @@ PARTS = {
     "flex": ["flex.txt"],
     "knowledge": ["knowledge.txt"],
     "math": ["math.txt"],
+    "qa": ["qa.txt"],
+    "selftrain": ["selftrain.txt"],
 }
 
 
