@@ -6,6 +6,8 @@ Sources (permissive, no login needed):
   WikiText-103 (CC-BY-SA-3.0)         Wikipedia text         -> knowledge
   GSM8K (MIT)                         math word problems     -> math
 
+Also writes generated arithmetic drills (add, sub, mul, div) to math.txt.
+
 Reads from $TEMP/skills/:
   tinystories.txt, wikitext.parquet, gsm8k.parquet
 Writes to $TEMP/parts/:
@@ -16,14 +18,13 @@ Run:
 """
 
 import os
+import random
 import re
 import sys
 
 MAX_CHARS = int(os.environ.get("SKILL_MAX_MB", "160")) * 1000 * 1000
 TAG_RE = re.compile(r"<\|(im_start|im_end|endoftext)\|>")
 SPACE_RE = re.compile(r"[ \t]+")
-WIKI_LINE_SKIP = ("<", "=", "{", "}", "|", "[[File:", "[[Image:",
-                  "Category:", "See also", "References")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load_system():
@@ -33,6 +34,8 @@ def load_system():
         if text:
             return text
     return "You are Vulture."
+WIKI_LINE_SKIP = ("<", "=", "{", "}", "|", "[[File:", "[[Image:",
+                  "Category:", "See also", "References")
 
 
 def clean(text):
@@ -144,6 +147,52 @@ def make_math(skills, parts):
     print("math: %d problems" % n, flush=True)
 
 
+def make_drills(parts, count=14000):
+    """Add step-by-step arithmetic drills to math.txt (add, sub, mul, div)."""
+    out = os.path.join(parts, "math.txt")
+    system = load_system()
+    rng = random.Random(11)
+    n = 0
+    seen = set()
+    with open(out, "a", encoding="utf-8") as g:
+        while n < count:
+            kind = rng.randrange(4)
+            if kind == 0:
+                a = rng.randint(2, 99)
+                b = rng.randint(2, 99)
+                op = "+"
+                res = a + b
+            elif kind == 1:
+                a = rng.randint(10, 199)
+                b = rng.randint(2, a - 1)
+                op = "-"
+                res = a - b
+            elif kind == 2:
+                a = rng.randint(2, 12)
+                b = rng.randint(2, 12)
+                op = "*"
+                res = a * b
+            else:
+                b = rng.randint(2, 12)
+                res = rng.randint(2, 12)
+                a = b * res
+                op = "/"
+            key = (kind, a, b)
+            if key in seen:
+                continue
+            seen.add(key)
+            q = "What is %d %s %d?" % (a, op, b)
+            a_txt = ("%d %s %d = %d.\nThe answer is %d."
+                     % (a, op, b, res, res))
+            doc = ("<|im_start|>system\n%s<|im_end|>\n"
+                   "<|im_start|>user\n%s<|im_end|>\n"
+                   "<|im_start|>assistant\n%s<|im_end|>\n<|endoftext|>\n"
+                   % (clean(system), q, a_txt))
+            g.write(doc)
+            n += 1
+    print("math drills: %d problems" % n, flush=True)
+
+
 def main():
     tmp = os.environ.get("TEMP") or "/tmp"
     skills = os.path.join(tmp, "skills")
@@ -152,6 +201,7 @@ def main():
     make_language(skills, parts)
     make_knowledge(skills, parts)
     make_math(skills, parts)
+    make_drills(parts)
 
 
 if __name__ == "__main__":
